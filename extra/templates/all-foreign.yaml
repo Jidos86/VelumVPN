@@ -23,7 +23,6 @@ tun:
   stack: mixed
   auto-route: true
   auto-detect-interface: true
-  strict-route: true
   dns-hijack:
     - any:53
   mtu: 1500

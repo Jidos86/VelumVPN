@@ -901,6 +901,9 @@ export async function generateProfile(profileId?: string): Promise<void> {
   }
 
   await cleanProfile(profile, controlDns, controlSniff, controlTun)
+  if (profile.tun) {
+    profile.tun['strict-route'] = controledMihomoConfig.tun?.['strict-route'] ?? false
+  }
 
   runtimeConfig = profile
   runtimeConfigStr = stringifyYaml(profile)
@@ -1014,6 +1017,7 @@ async function generateFromTemplate(
   }
   if (template.tun) {
     template.tun.enable = (controledMihomoConfig.tun?.enable ?? false) || aiKillSwitch
+    template.tun['strict-route'] = controledMihomoConfig.tun?.['strict-route'] ?? false
     // The bundled templates ship the prod adapter name. Prod stays velumvpn;
     // beta and dev get their own name so two cores do not claim one adapter.
     if (template.tun.device === 'velumvpn') template.tun.device = FLAVOR.tunDevice

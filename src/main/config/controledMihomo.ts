@@ -43,9 +43,12 @@ export async function patchControledMihomoConfig(patch: Partial<MihomoConfig>): 
   if (!controlTun) {
     const previousTunEnable = controledMihomoConfig.tun?.enable ?? false
     const nextTunEnable = patchToMerge.tun?.enable ?? previousTunEnable
-    controledMihomoConfig.tun = { enable: nextTunEnable }
+    const strictRoute =
+      patchToMerge.tun?.['strict-route'] ?? controledMihomoConfig.tun?.['strict-route'] ?? false
+    const tun = { enable: nextTunEnable, 'strict-route': strictRoute }
+    controledMihomoConfig.tun = tun
     if (patchToMerge.tun) {
-      patchToMerge.tun = { enable: nextTunEnable }
+      patchToMerge.tun = tun
     }
   } else {
     if (!controledMihomoConfig.tun) {
