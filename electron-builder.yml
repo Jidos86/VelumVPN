@@ -7,6 +7,8 @@ files:
   - '!src/*'
   - '!dist{,/**/*}'
   - '!dist-beta{,/**/*}'
+  - '!dist-beta-routefix{,/**/*}'
+  - '!native{,/**/*}'
   - '!aur/*'
   - '!images/*'
   - '!scripts/*'

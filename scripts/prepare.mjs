@@ -93,6 +93,16 @@ function mihomo() {
   }
 }
 
+function moveFile(source, destination) {
+  try {
+    fs.renameSync(source, destination)
+  } catch (error) {
+    if (error.code !== 'EXDEV') throw error
+    fs.copyFileSync(source, destination)
+    fs.rmSync(source)
+  }
+}
+
 /**
  * download sidecar and rename
  */
@@ -133,7 +143,7 @@ async function resolveSidecar(binInfo) {
       if (!extractedExe) {
         throw new Error(`Expected binary not found in ${tempDir}: ${fs.readdirSync(tempDir)}`)
       }
-      fs.renameSync(extractedExe, sidecarPath)
+      moveFile(extractedExe, sidecarPath)
       console.log(`[INFO]: "${name}" unzip finished`)
     } else if (zipFile.endsWith('.tgz')) {
       // tgz
@@ -147,7 +157,7 @@ async function resolveSidecar(binInfo) {
       const extractedFile = files.find((file) => file.startsWith('虚空终端-'))
       if (extractedFile) {
         const extractedFilePath = path.join(tempDir, extractedFile)
-        fs.renameSync(extractedFilePath, sidecarPath)
+        moveFile(extractedFilePath, sidecarPath)
         console.log(`[INFO]: "${name}" file renamed to "${sidecarPath}"`)
         execSync(`chmod 755 ${sidecarPath}`)
         console.log(`[INFO]: "${name}" chmod binary finished`)

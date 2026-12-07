@@ -14,7 +14,9 @@ import Sniffer from '@renderer/pages/sniffer'
 import Home from '@renderer/pages/home'
 import CustomRules from '@renderer/pages/custom-rules'
 import Diagnostics from '@renderer/pages/diagnostics'
+import LanRoom from '@renderer/pages/lan-room'
 const routes = [
+  { path: '/lan-room', element: <LanRoom /> },
   {
     path: '/mihomo',
     element: <Mihomo />

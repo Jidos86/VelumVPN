@@ -1,6 +1,6 @@
 import React, { useEffect, useId } from 'react'
 import { X } from 'lucide-react'
-import { motion } from 'motion/react'
+import { motion, useReducedMotion } from 'motion/react'
 
 export const panelClass = 'rounded-2xl border border-vl-line bg-vl-panel'
 
@@ -79,16 +79,18 @@ export function Segmented<T extends string>({
   onChange: (key: T) => void
 }): React.ReactElement {
   const layoutId = useId()
+  const reduceMotion = useReducedMotion()
   return (
-    <div className="inline-flex gap-1 rounded-xl border border-vl-line bg-vl-panel p-1">
+    <div className="inline-flex min-w-0 gap-1 rounded-xl border border-vl-line bg-vl-panel p-1">
       {items.map((item) => {
         const active = value === item.key
         return (
           <button
             key={item.key}
             type="button"
+            aria-pressed={active}
             onClick={() => onChange(item.key)}
-            className={`relative cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
+            className={`relative min-w-0 cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
               active ? 'text-vl-text' : 'text-vl-muted transition-colors hover:text-vl-text'
             }`}
           >
@@ -96,8 +98,8 @@ export function Segmented<T extends string>({
               <motion.span
                 layoutId={`${layoutId}-pill`}
                 aria-hidden
-                className="absolute inset-0 rounded-lg bg-vl-accent/16"
-                transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                className="pointer-events-none absolute inset-0 rounded-lg bg-vl-accent/16"
+                transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }}
               />
             )}
             <span className="relative">{item.label}</span>

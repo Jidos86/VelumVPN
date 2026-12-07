@@ -58,6 +58,7 @@ if (-not $adaptersChecked) {
       description = [string]$n.Name
       status = $st
       mac = [string]$n.MACAddress
+      interfaceIndex = [int]$n.InterfaceIndex
     }
   }
 } else {
@@ -67,10 +68,32 @@ if (-not $adaptersChecked) {
       description = [string]$n.InterfaceDescription
       status = [string]$n.Status
       mac = [string]$n.MacAddress
+      interfaceIndex = [int]$n.ifIndex
     }
   }
 }
-$json = @{ services = @($services); adapters = @($adapters); adaptersChecked = $adaptersChecked } | ConvertTo-Json -Compress -Depth 6
+$routes = @()
+$routesChecked = $false
+try {
+  $routes = @(Get-NetRoute -PolicyStore ActiveStore -ErrorAction Stop | ForEach-Object {
+    @{
+      interfaceIndex = [int]$_.InterfaceIndex
+      interfaceAlias = [string]$_.InterfaceAlias
+      prefix = [string]$_.DestinationPrefix
+      nextHop = [string]$_.NextHop
+      routeMetric = [int]$_.RouteMetric
+      interfaceMetric = [int]$_.InterfaceMetric
+    }
+  })
+  $routesChecked = $true
+} catch { }
+$json = @{
+  services = @($services)
+  adapters = @($adapters)
+  adaptersChecked = $adaptersChecked
+  routes = @($routes)
+  routesChecked = $routesChecked
+} | ConvertTo-Json -Compress -Depth 6
 [System.IO.File]::WriteAllText('__OUT__', $json, [System.Text.UTF8Encoding]::new($false))
 `
 
@@ -119,14 +142,17 @@ async function windowsProbe(): Promise<{
   services: TunHealthService[]
   adapters: TunHealthAdapter[]
   adaptersChecked: boolean
+  discoveryRoutes: TunHealthRoute[] | null
 }> {
   const outFile = path.join(os.tmpdir(), `velum-health-${randomUUID()}.json`)
   const script = PS_PROBE.replace('__OUT__', outFile.replace(/'/g, "''"))
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
   let parsed: {
     services?: Array<{ id: string; status: string; displayName: string }>
-    adapters?: Array<{ name: string; description: string; status: string; mac?: string }>
+    adapters?: Array<{ name: string; description: string; status: string; mac?: string; interfaceIndex?: number }>
     adaptersChecked?: boolean
+    routes?: TunHealthRoute[]
+    routesChecked?: boolean
   } = {}
   try {
     await execFilePromise(
@@ -161,9 +187,26 @@ async function windowsProbe(): Promise<{
     description: a.description || '',
     status: a.status || 'Unknown',
     mac: a.mac,
+    interfaceIndex: a.interfaceIndex,
     kind: classifyAdapter(a.name || '', a.description || '')
   }))
-  return { services, adapters, adaptersChecked: parsed.adaptersChecked === true }
+  const virtualInterfaces = new Set(
+    adapters.filter((a) => a.kind !== 'other').map((a) => a.interfaceIndex)
+  )
+  const discoveryRoutes = parsed.routesChecked
+    ? asArray(parsed.routes)
+        .filter((route) => {
+          const multicast = /^(?:22[4-9]|23[0-9])\.|^ff[0-9a-f]{2}:/i.test(route.prefix)
+          const broadcast = route.prefix === '255.255.255.255/32'
+          return multicast || broadcast || virtualInterfaces.has(route.interfaceIndex)
+        })
+        .sort(
+          (a, b) =>
+            a.prefix.localeCompare(b.prefix) ||
+            a.routeMetric + a.interfaceMetric - (b.routeMetric + b.interfaceMetric)
+        )
+    : null
+  return { services, adapters, adaptersChecked: parsed.adaptersChecked === true, discoveryRoutes }
 }
 
 function fallbackAdapters(): TunHealthAdapter[] {
@@ -207,10 +250,12 @@ export async function getTunHealth(): Promise<TunHealthReport> {
   let services: TunHealthService[] = []
   let adapters: TunHealthAdapter[] = []
   let adaptersChecked = false
+  let discoveryRoutes: TunHealthRoute[] | null = null
   if (process.platform === 'win32') {
     try {
       const probed = await windowsProbe()
       services = probed.services
+      discoveryRoutes = probed.discoveryRoutes
       adaptersChecked = probed.adaptersChecked
       adapters = adaptersChecked ? probed.adapters : fallbackAdapters()
     } catch {
@@ -339,6 +384,7 @@ export async function getTunHealth(): Promise<TunHealthReport> {
     aiKillSwitch,
     checks,
     adapters,
-    services
+    services,
+    discoveryRoutes
   }
 }

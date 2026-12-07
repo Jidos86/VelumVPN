@@ -2,11 +2,56 @@ import { TitleBarOverlayOptions } from 'electron'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function ipcErrorWrapper(response: any): any {
-  if (typeof response === 'object' && 'invokeError' in response) {
+  if (response !== null && typeof response === 'object' && 'invokeError' in response) {
     throw response.invokeError
   } else {
     return response
   }
+}
+
+export async function getLanRoomState(): Promise<LanRoomState> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('getLanRoomState'))
+}
+
+export async function getLanAdapterStatus(): Promise<LanAdapterStatus> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('getLanAdapterStatus'))
+}
+
+export async function configureLanAdapter(repair: boolean): Promise<LanAdapterStatus> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('configureLanAdapter', repair))
+}
+
+export async function startLanRoom(
+  role: 'host' | 'guest',
+  value: string,
+  name: string,
+  id?: string,
+  repair = false,
+  nickname?: string,
+  subnet?: string,
+  slots?: number
+): Promise<LanRoomState> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('startLanRoom', role, value, name, id, repair, nickname, subnet, slots))
+}
+
+export async function setLanNickname(name: string): Promise<LanRoomState> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('setLanNickname', name))
+}
+
+export async function kickLanGuest(id: string): Promise<void> {
+  ipcErrorWrapper(await window.electron.ipcRenderer.invoke('kickLanGuest', id))
+}
+
+export async function rotateLanInvitation(): Promise<void> {
+  ipcErrorWrapper(await window.electron.ipcRenderer.invoke('rotateLanInvitation'))
+}
+
+export async function pingLanParticipant(id: string): Promise<number | null> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('pingLanParticipant', id))
+}
+
+export async function stopLanRoom(): Promise<LanRoomState> {
+  return ipcErrorWrapper(await window.electron.ipcRenderer.invoke('stopLanRoom'))
 }
 
 export async function mihomoVersion(): Promise<ControllerVersion> {

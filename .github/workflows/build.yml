@@ -6,6 +6,10 @@ on:
       version:
         description: 'Tag version to release'
         required: false
+      announce:
+        description: 'Send a Telegram announcement after publishing'
+        type: boolean
+        default: false
 #  push:
 #    branches:
 #      - master
@@ -38,6 +42,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set up Go for VelumLAN
+        if: matrix.arch == 'x64'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: native/lan-p2p/go.mod
+          cache-dependency-path: native/lan-p2p/go.sum
+
+      - name: Build VelumLAN
+        if: matrix.arch == 'x64'
+        working-directory: native/lan-p2p
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ../../extra/sidecar | Out-Null
+          go build -trimpath -ldflags '-s -w' -o ../../extra/sidecar/VelumLAN-P2P.exe .
 
       - name: Setup pnpm
         run: npm install -g pnpm
@@ -392,6 +411,11 @@ jobs:
           fi
           printf '%s\n' "${files[@]}"
 
+      - name: Require Windows x64 LAN packages
+        run: |
+          test -s bin/dist/VelumVPN_x64-setup.exe
+          test -s bin/dist/VelumVPN_x64-portable.7z
+
       - name: Delete Current
         uses: 8Mi-Tech/delete-release-assets-action@main
         with:
@@ -409,6 +433,7 @@ jobs:
             bin/dist/*
 
       - name: Telegram Alert
+        if: inputs.announce
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           GROUP_ID: ${{ secrets.TELEGRAM_TO_GROUP }}

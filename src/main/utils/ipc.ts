@@ -97,6 +97,7 @@ import {
   forceUpdateGeodata
 } from '../core/factory'
 import { getInterfaces } from '../sys/interface'
+import { configureLanAdapter, getLanAdapterStatus, getLanRoomState, kickLanGuest, pingLanParticipant, rotateLanInvitation, setLanNickname, startLanRoom, stopLanRoom } from './lan-room'
 import { getTunHealth, startWindowsService } from '../sys/tunHealth'
 import { closeTrayIcon, copyEnv, setDockVisible, showTrayIcon, updateTrayIcon } from '../resolve/tray'
 import { registerShortcut } from '../resolve/shortcut'
@@ -154,6 +155,19 @@ function ipcErrorWrapper<T>( // eslint-disable-next-line @typescript-eslint/no-e
   }
 }
 export function registerIpcMainHandlers(): void {
+  ipcMain.handle('getLanRoomState', ipcErrorWrapper(async () => getLanRoomState()))
+  ipcMain.handle('getLanAdapterStatus', ipcErrorWrapper(getLanAdapterStatus))
+  ipcMain.handle('configureLanAdapter', (_event, repair) =>
+    ipcErrorWrapper(configureLanAdapter)(repair)
+  )
+  ipcMain.handle('startLanRoom', (_event, role, value, name, id, repair, nickname, subnet, slots) =>
+    ipcErrorWrapper(startLanRoom)(role, value, name, id, repair, nickname, subnet, slots)
+  )
+  ipcMain.handle('stopLanRoom', ipcErrorWrapper(async () => stopLanRoom()))
+  ipcMain.handle('kickLanGuest', (_event, id) => ipcErrorWrapper(kickLanGuest)(id))
+  ipcMain.handle('rotateLanInvitation', ipcErrorWrapper(rotateLanInvitation))
+  ipcMain.handle('pingLanParticipant', (_event, id) => ipcErrorWrapper(pingLanParticipant)(id))
+  ipcMain.handle('setLanNickname', (_event, name) => ipcErrorWrapper(setLanNickname)(name))
   ipcMain.handle('mihomoVersion', ipcErrorWrapper(mihomoVersion))
   ipcMain.handle('mihomoConfig', ipcErrorWrapper(mihomoConfig))
   ipcMain.handle('mihomoCloseConnection', (_e, id) => ipcErrorWrapper(mihomoCloseConnection)(id))

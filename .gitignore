@@ -5,6 +5,7 @@ extra/files
 extra/sidecar
 dist
 dist-beta
+dist-beta-routefix/
 out
 .DS_Store
 *.log*

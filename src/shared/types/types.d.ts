@@ -71,11 +71,21 @@ interface TunHealthCheck {
   detail?: string
 }
 
+interface TunHealthRoute {
+  interfaceIndex: number
+  interfaceAlias: string
+  prefix: string
+  nextHop: string
+  routeMetric: number
+  interfaceMetric: number
+}
+
 interface TunHealthAdapter {
   name: string
   description: string
   status: string
   mac?: string
+  interfaceIndex?: number
   kind: 'tun' | 'vpn' | 'other'
 }
 
@@ -97,6 +107,7 @@ interface TunHealthReport {
   checks: TunHealthCheck[]
   adapters: TunHealthAdapter[]
   services: TunHealthService[]
+  discoveryRoutes: TunHealthRoute[] | null
 }
 
 type TunHealthLevel = 'ok' | 'warn' | 'fail' | 'info'
@@ -112,6 +123,7 @@ interface TunHealthAdapter {
   description: string
   status: string
   mac?: string
+  interfaceIndex?: number
   kind: 'tun' | 'vpn' | 'other'
 }
 
@@ -133,4 +145,37 @@ interface TunHealthReport {
   checks: TunHealthCheck[]
   adapters: TunHealthAdapter[]
   services: TunHealthService[]
+  discoveryRoutes: TunHealthRoute[] | null
 }
+
+interface LanRoomParticipant {
+  id: 'local' | `peer:${string}`
+  name: string
+  role: 'host' | 'guest'
+  internalIp: string
+  online: boolean
+  rttMs: number | null
+}
+
+interface LanRoomState {
+  phase: 'idle' | 'starting' | 'waiting' | 'connected' | 'stopping' | 'failed'
+  role?: 'host' | 'guest'
+  invitation?: string
+  error?: string
+  participants?: LanRoomParticipant[]
+  room?: LanRoomEntry
+  slots?: number
+}
+
+interface LanRoomEntry {
+  id: string
+  name: string
+  note?: string
+  subnet?: string
+  slots?: number
+  role: 'host' | 'guest'
+  value: string
+  lastUsed: number
+}
+
+type LanAdapterStatus = 'missing' | 'ready' | 'needs-repair' | 'other-profile'

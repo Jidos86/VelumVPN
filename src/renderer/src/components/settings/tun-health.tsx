@@ -415,6 +415,47 @@ const TunHealthPanel: React.FC = () => {
           </div>
         </>
       )}
+      {report?.platform === 'win32' && (
+        <div className={`${panelClass} overflow-hidden p-4`}>
+          <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-vl-faint">
+            {t('velumUi.health.discoveryRoutes')}
+          </h3>
+          <p className="mb-3 text-xs text-vl-muted">
+            {t('velumUi.health.discoveryRoutesHint')}
+          </p>
+          {report.discoveryRoutes?.length ? (
+            <div className="max-h-72 overflow-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="text-vl-muted">
+                  <tr>
+                    <th scope="col" className="px-2 py-1">{t('velumUi.health.routePrefix')}</th>
+                    <th scope="col" className="px-2 py-1">{t('velumUi.health.routeInterface')}</th>
+                    <th scope="col" className="px-2 py-1">{t('velumUi.health.routeMetric')}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-vl-line">
+                  {report.discoveryRoutes.map((route) => (
+                    <tr key={JSON.stringify([route.interfaceIndex, route.prefix, route.nextHop])}>
+                      <td className="whitespace-nowrap px-2 py-1.5 font-mono">{route.prefix}</td>
+                      <td className="px-2 py-1.5">
+                        <span className="block">{route.interfaceAlias} #{route.interfaceIndex}</span>
+                        <span className="text-vl-muted">{route.nextHop}</span>
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-1.5 tabular-nums">
+                        {route.routeMetric} + {route.interfaceMetric}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-xs text-vl-muted">
+              {t(report.discoveryRoutes ? 'velumUi.health.routesEmpty' : 'velumUi.health.routesUnavailable')}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   )
 }

@@ -1,0 +1,10 @@
+TAP-Windows6 9.27.0, Windows 10/11 x64
+Unmodified OemVista.inf, tap0901.cat and tap0901.sys from dist.win10/amd64:
+https://github.com/OpenVPN/tap-windows6/releases/tag/9.27.0
+Corresponding source and license:
+https://github.com/OpenVPN/tap-windows6/tree/9.27.0
+
+tapctl.exe from the signed OpenVPN 2.7.10 I001 amd64 MSI:
+https://build.openvpn.net/downloads/releases/OpenVPN-2.7.10-I001-amd64.msi
+Corresponding OpenVPN source archive and license:
+https://build.openvpn.net/downloads/releases/openvpn-2.7.10.tar.gz

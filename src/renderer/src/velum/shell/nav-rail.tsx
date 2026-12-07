@@ -9,6 +9,7 @@ import {
   House,
   ListChecks,
   Lock,
+  Network,
   Power,
   ScrollText,
   Settings,
@@ -35,10 +36,11 @@ const navItems = [
   { key: 'diagnostics', path: '/diagnostics', icon: Activity, i18nKey: 'sider.diagnostics' },
   { key: 'rule', path: '/rules', icon: ListChecks, i18nKey: 'sider.rules' },
   { key: 'log', path: '/logs', icon: ScrollText, i18nKey: 'sider.logs' },
+  { key: 'lan-room', path: '/lan-room', icon: Network, i18nKey: 'velumUi.lanRoom.title' },
   { key: 'settings', path: '/settings', icon: Settings, i18nKey: 'common.settings' }
 ]
 
-const allowedWithoutProfiles = new Set(['main', 'profile', 'settings', 'custom-rules'])
+const allowedWithoutProfiles = new Set(['main', 'profile', 'settings', 'custom-rules', 'lan-room'])
 const expertOnlyItems = new Set(['proxy', 'connection', 'diagnostics', 'rule', 'log'])
 
 // Collapsed width matches the rail's old fixed w-14; expanded is wide enough for the longest
@@ -66,6 +68,7 @@ const NavRail: React.FC = () => {
   const expandOnHover = appConfig?.expandSidebarOnHover ?? true
   const hasProfiles = (profileConfig?.items?.length ?? 0) > 0
   const items = navItems
+    .filter((item) => item.key !== 'lan-room' || (platform === 'win32' && window.api.arch === 'x64'))
     .filter((item) => expertMode || !expertOnlyItems.has(item.key))
     .filter((item) => hasProfiles || allowedWithoutProfiles.has(item.key))
 
