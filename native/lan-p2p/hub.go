@@ -12,22 +12,23 @@ import (
 	"github.com/quic-go/quic-go"
 )
 
-// Each guest has its own QUIC session. The hub shares one host TAP and floods
-// Ethernet frames to the other ports so broadcast and ARP work across the room.
+// Each guest has its own QUIC session. The hub learns Ethernet addresses and
+// forwards broadcasts, multicast, and traffic to destinations not yet learned.
 type lanHub struct {
-	ctx context.Context
-	tap io.ReadWriter
-	mu sync.Mutex
+	ctx     context.Context
+	tap     io.ReadWriter
+	mu      sync.Mutex
 	writeMu sync.Mutex
-	peers map[netip.Addr]*hubPort
+	peers   map[netip.Addr]*hubPort
+	macs    map[[6]byte]*hubPort
 }
 
 type hubPort struct {
-	hub *lanHub
-	conn *quic.Conn
+	hub    *lanHub
+	conn   *quic.Conn
 	frames chan []byte
-	ready bool
-	name string
+	ready  bool
+	name   string
 	online bool
 }
 
@@ -38,7 +39,7 @@ func (p *hubPort) report(presence roomPresence) {
 	p.online = presence.PeerOnline
 }
 
-func (p *hubPort) roster() []byte {
+func (p *hubPort) roster() [][]byte {
 	h := p.hub
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -49,8 +50,12 @@ func (p *hubPort) roster() []byte {
 		}
 	}
 	sort.Slice(ips, func(i, j int) bool { return ips[i].Less(ips[j]) })
-	wire := make([]byte, 0, len(ips)*69)
-	for _, ip := range ips {
+	const membersPerPart = 10
+	parts := make([][]byte, 1, (maxRoomSlots+membersPerPart-1)/membersPerPart)
+	for index, ip := range ips {
+		if index > 0 && index%membersPerPart == 0 {
+			parts = append(parts, nil)
+		}
 		name := h.peers[ip].name
 		if len(name) > 64 {
 			name = name[:64]
@@ -59,11 +64,12 @@ func (p *hubPort) roster() []byte {
 			}
 		}
 		octets := ip.As4()
-		wire = append(wire, octets[:]...)
-		wire = append(wire, byte(len(name)))
-		wire = append(wire, name...)
+		part := len(parts) - 1
+		parts[part] = append(parts[part], octets[:]...)
+		parts[part] = append(parts[part], byte(len(name)))
+		parts[part] = append(parts[part], name...)
 	}
-	return wire
+	return parts
 }
 
 func (h *lanHub) reserve(first netip.Addr, count int, conn *quic.Conn) (netip.Addr, *hubPort) {
@@ -82,6 +88,12 @@ func (h *lanHub) reserve(first netip.Addr, count int, conn *quic.Conn) (netip.Ad
 func (h *lanHub) remove(ip netip.Addr) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	port := h.peers[ip]
+	for mac, learned := range h.macs {
+		if learned == port {
+			delete(h.macs, mac)
+		}
+	}
 	delete(h.peers, ip)
 }
 
@@ -94,18 +106,42 @@ func (h *lanHub) kick(ip netip.Addr) {
 	}
 }
 
-func (h *lanHub) flood(source *hubPort, frame []byte) {
+// forward queues guest copies and tells the caller whether to deliver to the host TAP.
+func (h *lanHub) forward(source *hubPort, frame []byte) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, port := range h.peers {
+	if h.macs == nil {
+		h.macs = make(map[[6]byte]*hubPort)
+	}
+	destination := [6]byte(frame[:6])
+	sender := [6]byte(frame[6:12])
+	if sender[0]&1 == 0 {
+		if _, known := h.macs[sender]; known || len(h.macs) < 1024 {
+			h.macs[sender] = source
+		}
+	}
+	queue := func(port *hubPort) {
 		if port == source || !port.ready {
-			continue
+			return
 		}
 		select {
 		case port.frames <- frame:
 		default: // A slow guest must not stall the other room participants.
 		}
 	}
+	if destination[0]&1 == 0 {
+		if port, known := h.macs[destination]; known {
+			if port == nil {
+				return source != nil
+			}
+			queue(port)
+			return false
+		}
+	}
+	for _, port := range h.peers {
+		queue(port)
+	}
+	return source != nil
 }
 
 func (h *lanHub) readHost() error {
@@ -116,7 +152,7 @@ func (h *lanHub) readHost() error {
 			return err
 		}
 		if n >= 14 {
-			h.flood(nil, append([]byte(nil), frame[:n]...))
+			h.forward(nil, append([]byte(nil), frame[:n]...))
 		}
 	}
 }
@@ -139,12 +175,13 @@ func (p *hubPort) Write(frame []byte) (int, error) {
 	if len(frame) < 14 {
 		return 0, errors.New("invalid room Ethernet frame")
 	}
-	p.hub.writeMu.Lock()
-	err := writeAll(p.hub.tap, frame)
-	p.hub.writeMu.Unlock()
-	if err != nil {
-		return 0, err
+	if p.hub.forward(p, append([]byte(nil), frame...)) {
+		p.hub.writeMu.Lock()
+		err := writeAll(p.hub.tap, frame)
+		p.hub.writeMu.Unlock()
+		if err != nil {
+			return 0, err
+		}
 	}
-	p.hub.flood(p, append([]byte(nil), frame...))
 	return len(frame), nil
 }

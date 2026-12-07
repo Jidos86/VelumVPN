@@ -34,7 +34,7 @@ export default function LanRoom(): React.JSX.Element {
   const [value, setValue] = useState('')
   const [name, setName] = useState('')
   const [subnet, setSubnet] = useState('')
-  const [slots, setSlots] = useState(4)
+  const [slots, setSlots] = useState('4')
   const [rooms, setRooms] = useState(readRooms)
   const [pending, setPending] = useState(false)
   const [pinging, setPinging] = useState<string>()
@@ -96,7 +96,7 @@ export default function LanRoom(): React.JSX.Element {
       setValue('')
       setName('')
       setSubnet('')
-      setSlots(4)
+      setSlots('4')
     } catch (error) {
       const message = String(error)
       if (message.includes('not owned by this app profile')) {
@@ -399,7 +399,7 @@ export default function LanRoom(): React.JSX.Element {
             className={`flex flex-col gap-3 ${listedRooms.length > 0 ? 'pb-4' : ''}`}
             onSubmit={(event) => {
               event.preventDefault()
-              void start(role, role === 'host' ? '' : value, name, undefined, false, subnet, slots)
+              void start(role, role === 'host' ? '' : value, name, undefined, false, subnet, Number(slots))
             }}
           >
             <label className="flex flex-col gap-2 text-sm text-vl-text">
@@ -423,12 +423,10 @@ export default function LanRoom(): React.JSX.Element {
               </label>
               <label className="flex flex-col gap-2 text-sm text-vl-text">
                 {label('roomSlots')}
-                <select value={slots} onChange={(event) => setSlots(Number(event.target.value))}
-                  className="rounded-lg border border-vl-line bg-vl-panel px-3 py-2 text-vl-text">
-                  {Array.from({ length: 13 }, (_, index) => index + 2).map((count) => (
-                    <option key={count} value={count}>{count}</option>
-                  ))}
-                </select>
+                <input type="number" min={2} max={128} step={1} required value={slots}
+                  onChange={(event) => setSlots(event.target.value)}
+                  className="rounded-lg border border-vl-line bg-vl-panel px-3 py-2 text-vl-text"
+                />
               </label>
               </div>
             )}
@@ -455,7 +453,7 @@ export default function LanRoom(): React.JSX.Element {
                   setValue('')
                   setName('')
                   setSubnet('')
-                  setSlots(4)
+                  setSlots('4')
                   setRepairRequest(undefined)
                 }}
               >

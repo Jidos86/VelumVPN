@@ -206,7 +206,7 @@ $routes = @(Get-NetRoute -AddressFamily IPv4 -PolicyStore ActiveStore | Where-Ob
 function Test-SubnetFree([string] $candidate) {
   $first = Get-IPv4Number ($candidate.Split('/')[0])
   foreach ($route in $routes) {
-    if ($first -le $route.Last -and ($first + 15) -ge $route.First) { return $false }
+    if ($first -le $route.Last -and ($first + 255) -ge $route.First) { return $false }
   }
   return $true
 }
@@ -218,32 +218,31 @@ if (!$Subnet) {
   for ($attempt = 0; !$Subnet -and $attempt -lt 64; $attempt++) {
     $pool = $privatePools[$attempt % $privatePools.Count]
     $third = Get-Random -Minimum 1 -Maximum 255
-    $fourth = 16 * (Get-Random -Minimum 0 -Maximum 16)
-    $candidate = "$pool.$third.$fourth/28"
+    $candidate = "$pool.$third.0/24"
     if (Test-SubnetFree $candidate) { $Subnet = $candidate }
   }
   if (!$Subnet) { throw 'Could not find a free private LAN subnet.' }
 }
-if ($Subnet -notmatch '^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})/28$') {
-  throw 'Enter a private IPv4 subnet in /28 format.'
+if ($Subnet -notmatch '^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.0/24$') {
+  throw 'Enter a private IPv4 subnet in /24 format.'
 }
-$a = [int]$Matches[1]; $b = [int]$Matches[2]; $c = [int]$Matches[3]; $d = [int]$Matches[4]
-if ($b -gt 255 -or $c -gt 255 -or $d -gt 240 -or ($d % 16) -ne 0 -or
+$a = [int]$Matches[1]; $b = [int]$Matches[2]; $c = [int]$Matches[3]
+if ($b -gt 255 -or $c -gt 255 -or
     !($a -eq 10 -or ($a -eq 172 -and $b -ge 16 -and $b -le 31) -or ($a -eq 192 -and $b -eq 168))) {
-  throw 'Enter a private IPv4 network address aligned to a /28.'
+  throw 'Enter a private IPv4 network address aligned to a /24.'
 }
 if (!(Test-SubnetFree $Subnet)) { throw "LAN subnet $Subnet conflicts with a route on another adapter." }
-if ($Role -eq 'guest' -and ($GuestOffset -lt 2 -or $GuestOffset -gt 14)) {
+if ($Role -eq 'guest' -and ($GuestOffset -lt 2 -or $GuestOffset -gt 128)) {
   throw 'The host must assign a valid guest address.'
 }
-$desired = if ($Role -eq 'host') { "$a.$b.$c.$($d + 1)" } else { "$a.$b.$c.$($d + $GuestOffset)" }
+$desired = if ($Role -eq 'host') { "$a.$b.$c.1" } else { "$a.$b.$c.$GuestOffset" }
 $legacyAddresses = @('10.77.52.1', '10.77.52.2', '10.77.53.1', '10.77.53.2')
 
 $current = @(Get-NetIPAddress -InterfaceIndex $index -AddressFamily IPv4 -ErrorAction SilentlyContinue)
 if ($current | Where-Object { $_.PrefixOrigin -eq 'Manual' -and $_.IPAddress -ne $desired -and $_.IPAddress -notin $legacyAddresses }) {
   throw 'The VelumLAN adapter has an unexpected manual IPv4 address.'
 }
-if ($current | Where-Object { $_.IPAddress -eq $desired -and $_.PrefixLength -ne 28 -and $_.IPAddress -notin $legacyAddresses }) {
+if ($current | Where-Object { $_.IPAddress -eq $desired -and $_.PrefixLength -ne 24 -and $_.IPAddress -notin $legacyAddresses }) {
   throw 'The VelumLAN adapter has an unexpected IPv4 prefix length.'
 }
 foreach ($ip in $current | Where-Object { $_.IPAddress -in $legacyAddresses -and $_.PrefixLength -eq 30 }) {
@@ -260,7 +259,7 @@ $savedMetric = [ordered]@{
   AddedRoutes = @()
   UpdatedRoutes = @()
   AssignedAddress = $desired
-  AssignedPrefixLength = 28
+  AssignedPrefixLength = 24
 }
 $routePrefixes = @('255.255.255.255/32', '224.0.0.0/4')
 $routesToAdd = @()
@@ -268,8 +267,8 @@ $routesToUpdate = @()
 # Record the address before applying it, then discover Windows-created routes.
 [IO.File]::WriteAllText($MetricStateFile, ($savedMetric | ConvertTo-Json -Compress))
 try {
-  if (!($current | Where-Object { $_.IPAddress -eq $desired -and $_.PrefixLength -eq 28 })) {
-    New-NetIPAddress -InterfaceIndex $index -IPAddress $desired -PrefixLength 28 -PolicyStore ActiveStore | Out-Null
+  if (!($current | Where-Object { $_.IPAddress -eq $desired -and $_.PrefixLength -eq 24 })) {
+    New-NetIPAddress -InterfaceIndex $index -IPAddress $desired -PrefixLength 24 -PolicyStore ActiveStore | Out-Null
   }
 foreach ($prefix in $routePrefixes) {
   $existing = @(Get-NetRoute -DestinationPrefix $prefix -InterfaceIndex $index `

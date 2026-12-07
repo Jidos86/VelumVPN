@@ -28,24 +28,24 @@ const (
 )
 
 type peerIdentity struct {
-	Version int    `json:"version"`
-	Name    string `json:"name"`
-	RoomName string `json:"roomName,omitempty"`
+	Version    int    `json:"version"`
+	Name       string `json:"name"`
+	RoomName   string `json:"roomName,omitempty"`
 	AssignedIP string `json:"assignedIp,omitempty"`
-	Slots int `json:"slots,omitempty"`
+	Slots      int    `json:"slots,omitempty"`
 }
 
 type roomPresence struct {
-	RoomName string `json:"roomName,omitempty"`
-	LocalName string   `json:"localName"`
-	LocalRole string   `json:"localRole"`
-	LocalIP   string   `json:"localIp"`
-	PeerName  string   `json:"peerName"`
-	PeerRole  string   `json:"peerRole"`
-	PeerIP    string   `json:"peerIp"`
-	PeerOnline bool    `json:"peerOnline"`
-	RTTMs     *float64 `json:"rttMs"`
-	Slots int `json:"slots"`
+	RoomName   string   `json:"roomName,omitempty"`
+	LocalName  string   `json:"localName"`
+	LocalRole  string   `json:"localRole"`
+	LocalIP    string   `json:"localIp"`
+	PeerName   string   `json:"peerName"`
+	PeerRole   string   `json:"peerRole"`
+	PeerIP     string   `json:"peerIp"`
+	PeerOnline bool     `json:"peerOnline"`
+	RTTMs      *float64 `json:"rttMs"`
+	Slots      int      `json:"slots"`
 }
 
 func quicConfig() *quic.Config {
@@ -62,19 +62,27 @@ func signalGuestReady(ctx context.Context, conn *quic.Conn, host bool) error {
 	defer cancel()
 	if host {
 		stream, err := conn.AcceptStream(wait)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		defer stream.CancelRead(0)
 		defer stream.Close()
 		if deadline, ok := wait.Deadline(); ok {
 			_ = stream.SetReadDeadline(deadline)
 		}
 		var ready [1]byte
-		if _, err := io.ReadFull(stream, ready[:]); err != nil { return err }
-		if ready[0] != 1 { return errors.New("guest adapter was not ready") }
+		if _, err := io.ReadFull(stream, ready[:]); err != nil {
+			return err
+		}
+		if ready[0] != 1 {
+			return errors.New("guest adapter was not ready")
+		}
 		return nil
 	}
 	stream, err := conn.OpenStreamSync(wait)
-	if err != nil { return err }
+	if err != nil {
+		return err
+	}
 	defer stream.Close()
 	defer stream.CancelRead(0)
 	if deadline, ok := wait.Deadline(); ok {
@@ -278,6 +286,9 @@ func bridge(ctx context.Context, tap io.ReadWriter, conn *quic.Conn, presence ro
 	var pingSequence uint64
 	var peerNameSequence uint64
 	var rosterSequence uint64
+	var rosterParts [13][]byte
+	var rosterMask uint16
+	var rosterCount int
 	lastRoster := ""
 	hostPort, _ := tap.(*hubPort)
 	lastPing := time.Time{}
@@ -308,12 +319,12 @@ func bridge(ctx context.Context, tap io.ReadWriter, conn *quic.Conn, presence ro
 				default:
 				}
 			} else {
-			select {
-			case err := <-done:
-				return err
-			default:
-				return err
-			}
+				select {
+				case err := <-done:
+					return err
+				default:
+					return err
+				}
 			}
 		} else if kind, sequence, ok := parseControlDatagram(packet); ok {
 			now := time.Now()
@@ -342,14 +353,28 @@ func bridge(ctx context.Context, tap io.ReadWriter, conn *quic.Conn, presence ro
 					emitPresence()
 				}
 			}
-		} else if presence.LocalRole == "guest" && len(packet) >= 14 &&
+		} else if presence.LocalRole == "guest" && len(packet) >= 16 && len(packet) <= 706 &&
 			binary.BigEndian.Uint32(packet[:4]) == controlMagic && packet[4] == controlRoster && packet[5] == 0 {
 			sequence := binary.BigEndian.Uint64(packet[6:14])
-			if sequence > rosterSequence {
-				rosterSequence = sequence
-				if wire := string(packet[14:]); wire != lastRoster {
-					lastRoster = wire
-					printGuestRoster(packet[14:])
+			index, count := int(packet[14]), int(packet[15])
+			if count > 0 && count <= len(rosterParts) && index < count && sequence >= rosterSequence {
+				if sequence > rosterSequence {
+					rosterSequence, rosterCount, rosterMask = sequence, count, 0
+					clear(rosterParts[:])
+				}
+				if count == rosterCount && rosterMask&(1<<index) == 0 {
+					rosterParts[index] = packet[16:]
+					rosterMask |= 1 << index
+					if rosterMask == uint16(1<<count)-1 {
+						var data []byte
+						for _, part := range rosterParts[:count] {
+							data = append(data, part...)
+						}
+						if wire := string(data); wire != lastRoster {
+							lastRoster = wire
+							printGuestRoster(data)
+						}
+					}
 				}
 			}
 		} else if frame := pending.add(packet, time.Now()); frame != nil {
@@ -378,8 +403,12 @@ func bridge(ctx context.Context, tap io.ReadWriter, conn *quic.Conn, presence ro
 				return err
 			}
 			if hostPort != nil {
-				if err := conn.SendDatagram(append(controlDatagram(controlRoster, pingSequence), hostPort.roster()...)); err != nil {
-					return err
+				parts := hostPort.roster()
+				for index, part := range parts {
+					packet := append(controlDatagram(controlRoster, pingSequence), byte(index), byte(len(parts)))
+					if err := conn.SendDatagram(append(packet, part...)); err != nil {
+						return err
+					}
 				}
 			}
 			lastPing = now
@@ -399,12 +428,12 @@ func bridge(ctx context.Context, tap io.ReadWriter, conn *quic.Conn, presence ro
 
 func printGuestRoster(data []byte) {
 	type member struct {
-		IP string `json:"ip"`
+		IP   string `json:"ip"`
 		Name string `json:"name"`
 	}
-	members := make([]member, 0, 12)
+	members := make([]member, 0, maxRoomSlots-2)
 	for len(data) > 0 {
-		if len(data) < 5 || len(members) >= 12 {
+		if len(data) < 5 || len(members) >= maxRoomSlots-2 {
 			return
 		}
 		size := int(data[4])
@@ -412,7 +441,7 @@ func printGuestRoster(data []byte) {
 			return
 		}
 		ip := netip.AddrFrom4([4]byte(data[:4]))
-		name := sanitizePeerName(string(data[5:5+size]))
+		name := sanitizePeerName(string(data[5 : 5+size]))
 		if !ip.IsPrivate() || name == "" {
 			return
 		}

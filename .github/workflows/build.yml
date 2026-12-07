@@ -230,7 +230,7 @@ jobs:
   build-macos:
     # macos-latest (Darwin 25+) fails electron-builder's `security set-key-partition-list`
     # with SecKeychainUnlock even when CSC_* secrets are present.
-    runs-on: macos-14
+    runs-on: ${{ matrix.arch == 'x64' && 'macos-15-intel' || 'macos-15' }}
     strategy:
       fail-fast: false
       matrix:

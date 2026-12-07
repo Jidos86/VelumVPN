@@ -14,19 +14,19 @@ const adapterName = IS_DEV_SHELL ? 'VelumLAN-DEV' : 'VelumLAN'
 const normalizeNickname = (value: string): string => value.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 64)
 
 function privateSubnet(value: string): string {
-  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/28$/.exec(value)
-  if (!match) throw new Error('LAN subnet must be a private IPv4 /28 network')
-  const [a, b, c, d] = match.slice(1).map(Number)
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.0\/24$/.exec(value)
+  if (!match) throw new Error('LAN subnet must be a private IPv4 /24 network')
+  const [a, b, c] = match.slice(1).map(Number)
   const isPrivate = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
-  if (!isPrivate || b > 255 || c > 255 || d > 240 || d % 16 !== 0) {
-    throw new Error('LAN subnet must be a private IPv4 /28 network')
+  if (!isPrivate || b > 255 || c > 255) {
+    throw new Error('LAN subnet must be a private IPv4 /24 network')
   }
-  return `${a}.${b}.${c}.${d}/28`
+  return `${a}.${b}.${c}.0/24`
 }
 
 function invitationSubnet(code: string): string {
   const normalized = code.toUpperCase().replace(/[-\s]/g, '')
-  if (!normalized.startsWith('VLM6')) {
+  if (!normalized.startsWith('VLM7')) {
     throw new Error('Both participants need the updated VelumLAN build and a new invitation')
   }
   const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -47,13 +47,13 @@ function invitationSubnet(code: string): string {
   if (buffer !== 0 || length >= 5) throw new Error('Invalid LAN invitation')
   const bytes = Buffer.from(decoded)
   // VLAN magic, version, endpoint length, and four network-address octets.
-  if (bytes.length < 5 || bytes.toString('ascii', 0, 4) !== 'VLAN' || bytes[4] !== 6) {
+  if (bytes.length < 5 || bytes.toString('ascii', 0, 4) !== 'VLAN' || bytes[4] !== 7) {
     throw new Error('Both participants need the updated VelumLAN build and a new invitation')
   }
   if (bytes.length < 76 || bytes.length !== 75 + bytes.readUInt16BE(5)) {
     throw new Error('Invalid LAN invitation')
   }
-  return privateSubnet(`${Array.from(bytes.subarray(7, 11)).join('.')}/28`)
+  return privateSubnet(`${Array.from(bytes.subarray(7, 11)).join('.')}/24`)
 }
 
 function guestAddressOffset(subnet: string, address: string): number {
@@ -63,7 +63,7 @@ function guestAddressOffset(subnet: string, address: string): number {
     throw new Error('Host assigned an address outside the room subnet')
   }
   const offset = Number(ip[3]) - Number(network[3])
-  if (offset < 2 || offset > 14) throw new Error('Host assigned an invalid guest address')
+  if (offset < 2 || offset > 128) throw new Error('Host assigned an invalid guest address')
   return offset
 }
 const metricStateFile = join(dataDir(), 'lan-route-metric.json')
@@ -168,8 +168,8 @@ export async function startLanRoom(
   if (child || preparation) throw new Error('A LAN room is already active')
   if (role !== 'host' && role !== 'guest') throw new Error('Invalid LAN room role')
   if (typeof value !== 'string') throw new Error('Invalid LAN room input')
-  if (role === 'host' && (!Number.isInteger(requestedSlots) || requestedSlots < 2 || requestedSlots > 14)) {
-    throw new Error('LAN room capacity must be between 2 and 14 participants')
+  if (role === 'host' && (!Number.isInteger(requestedSlots) || requestedSlots < 2 || requestedSlots > 128)) {
+    throw new Error('LAN room capacity must be between 2 and 128 participants')
   }
 
   const input = value.trim()
@@ -220,7 +220,7 @@ export async function startLanRoom(
     ? ['-managed', '-slots', String(requestedSlots), `-room-name=${room.name}`, ...(input ? ['-host', input] : ['-upnp'])]
     : ['-join', '-managed']
   let displayName = typeof nickname === 'string' ? normalizeNickname(nickname) : ''
-  const hostIP = subnet.replace(/\.(\d+)\/28$/, (_match, octet) => `.${Number(octet) + 1}`)
+  const hostIP = subnet.replace(/\.0\/24$/, '.1')
   const roomProcess = spawn(exe, ['-tap', adapterName, '-subnet', subnet, `-display-name=${displayName}`, ...args], { windowsHide: true })
   child = roomProcess
   const setDisplayName = (name: string): void => { displayName = name }

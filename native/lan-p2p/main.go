@@ -32,9 +32,10 @@ import (
 	"github.com/songgao/water"
 )
 
-const roomProtocol = "velumlan/6"
+const roomProtocol = "velumlan/7"
 const invitationMagic uint32 = 0x564c414e // VLAN
-const invitationVersion byte = 6
+const invitationVersion byte = 7
+const maxRoomSlots = 128
 const invitationHeaderSize = 11
 const invitationSecretSize = 64
 const invitationAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -88,7 +89,7 @@ func encodeInvitation(invite invitation) (string, error) {
 	copy(packet[invitationHeaderSize+len(address)+len(invite.Pin):], invite.Token[:])
 	encoded := invitationEncoding.EncodeToString(packet)
 	var formatted strings.Builder
-	formatted.WriteString("VLM6")
+	formatted.WriteString("VLM7")
 	for len(encoded) > 0 {
 		size := min(5, len(encoded))
 		formatted.WriteByte('-')
@@ -101,7 +102,7 @@ func encodeInvitation(invite invitation) (string, error) {
 func decodeInvitation(code string) (invitation, error) {
 	var invite invitation
 	normalized := strings.ToUpper(strings.Join(strings.Fields(strings.ReplaceAll(code, "-", "")), ""))
-	encoded, ok := strings.CutPrefix(normalized, "VLM6")
+	encoded, ok := strings.CutPrefix(normalized, "VLM7")
 	if !ok {
 		return invite, errors.New("incompatible invitation: both players need the current UDP version of VelumVPN LAN")
 	}
@@ -117,7 +118,7 @@ func decodeInvitation(code string) (invitation, error) {
 		return invite, errors.New("invalid invitation")
 	}
 	invite.Version = int(packet[4])
-	invite.Subnet = netip.PrefixFrom(netip.AddrFrom4([4]byte(packet[7:11])), 28)
+	invite.Subnet = netip.PrefixFrom(netip.AddrFrom4([4]byte(packet[7:11])), 24)
 	if !validRoomSubnet(invite.Subnet) {
 		return invite, errors.New("invalid room subnet")
 	}
@@ -128,7 +129,7 @@ func decodeInvitation(code string) (invitation, error) {
 }
 
 func validRoomSubnet(subnet netip.Prefix) bool {
-	return subnet.Addr().Is4() && subnet.Addr().IsPrivate() && subnet.Bits() == 28 && subnet == subnet.Masked()
+	return subnet.Addr().Is4() && subnet.Addr().IsPrivate() && subnet.Bits() == 24 && subnet == subnet.Masked()
 }
 
 func joinConfig(invite invitation) *tls.Config {
@@ -199,8 +200,8 @@ func openAdapter(name string) (*water.Interface, error) {
 func run() error {
 	tapName := flag.String("tap", "", "dedicated TAP adapter name (required)")
 	roomTitle := flag.String("room-name", "", "display name set by the host")
-	configuredSubnet := flag.String("subnet", "", "private IPv4 /28 configured on the TAP adapter")
-	slots := flag.Int("slots", 4, "total room capacity, including the host (2–14)")
+	configuredSubnet := flag.String("subnet", "", "private IPv4 /24 configured on the TAP adapter")
+	slots := flag.Int("slots", 4, "total room capacity, including the host (2–128)")
 	displayName := flag.String("display-name", "", "participant display name")
 	hostAddress := flag.String("host", "", "public host:port or [IPv6]:port (host mode)")
 	bind := flag.String("bind", "", "local UDP listen address (automatic with UPnP)")
@@ -278,10 +279,10 @@ func run() error {
 	roomName := sanitizePeerName(*roomTitle)
 	subnet, err := netip.ParsePrefix(*configuredSubnet)
 	if err != nil || !validRoomSubnet(subnet) {
-		return errors.New("expected a private IPv4 /28 configured on the TAP adapter")
+		return errors.New("expected a private IPv4 /24 configured on the TAP adapter")
 	}
-	if *slots < 2 || *slots > 14 {
-		return errors.New("room capacity must be between 2 and 14 participants")
+	if *slots < 2 || *slots > maxRoomSlots {
+		return errors.New("room capacity must be between 2 and 128 participants")
 	}
 	hostIP := subnet.Addr().Next().String()
 	if *join {
@@ -317,7 +318,7 @@ func run() error {
 		release()
 		assigned, err := netip.ParseAddr(peer.AssignedIP)
 		if err != nil || !subnet.Contains(assigned) || assigned.Compare(subnet.Addr().Next()) <= 0 ||
-			assigned.As4()[3]%16 == 15 || peer.Slots < 2 || peer.Slots > 14 {
+			peer.Slots < 2 || peer.Slots > maxRoomSlots || int(assigned.As4()[3]) > peer.Slots {
 			return errors.New("host did not assign a valid guest address")
 		}
 		fmt.Println("Guest address:", assigned)
@@ -328,7 +329,7 @@ func run() error {
 				return ctx.Err()
 			case <-conn.Context().Done():
 				return context.Cause(conn.Context())
-			case <-time.After(45*time.Second):
+			case <-time.After(45 * time.Second):
 				return errors.New("waiting for the guest TAP adapter timed out")
 			}
 		}
@@ -339,7 +340,9 @@ func run() error {
 		}
 		defer tap.Close()
 		err = signalGuestReady(ctx, conn, false)
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		err = bridge(ctx, tap, conn, roomPresence{
 			LocalName: localName(), LocalRole: "guest", LocalIP: assigned.String(),
 			PeerName: peer.Name, PeerRole: "host", PeerIP: hostIP, RoomName: roomName, Slots: peer.Slots,
@@ -408,7 +411,9 @@ func run() error {
 		}
 		defer listener.Close()
 		tap, err := openAdapter(*tapName)
-		if err != nil { return fmt.Errorf("open TAP adapter %q: %w", *tapName, err) }
+		if err != nil {
+			return fmt.Errorf("open TAP adapter %q: %w", *tapName, err)
+		}
 		defer tap.Close()
 		hub := &lanHub{ctx: ctx, tap: tap, peers: make(map[netip.Addr]*hubPort)}
 		var invitationMu sync.Mutex
@@ -435,7 +440,9 @@ func run() error {
 						}
 					}
 					invitationMu.Unlock()
-					if err != nil { log.Printf("Could not rotate the invitation: %v", err) }
+					if err != nil {
+						log.Printf("Could not rotate the invitation: %v", err)
+					}
 				case <-ctx.Done():
 					return
 				}
@@ -484,8 +491,12 @@ func run() error {
 				peer, err := exchangePeerIdentity(ctx, port.conn, true, peerIdentity{
 					Name: localName(), RoomName: roomName, AssignedIP: ip.String(), Slots: *slots,
 				})
-				if err != nil { return }
-				if err := signalGuestReady(ctx, port.conn, true); err != nil { return }
+				if err != nil {
+					return
+				}
+				if err := signalGuestReady(ctx, port.conn, true); err != nil {
+					return
+				}
 				hub.mu.Lock()
 				port.ready = true
 				hub.mu.Unlock()
